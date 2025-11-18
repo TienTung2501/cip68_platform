@@ -7,9 +7,11 @@ import { Menu, X, Coins } from 'lucide-react'
 import { Button } from "@/components/ui/button"
 import { ThemeToggle } from "./theme-toggle"
 import { Badge } from "@/components/ui/badge"
+import { WalletConnectButton } from "./wallet-connect-button"
 
 const navigation = [
   { name: "Home", href: "/" },
+  { name: "My NFTs", href: "/portfolio" },
   { name: "Mint NFT", href: "/mint" },
   { name: "Query NFT", href: "/query" },
   { name: "Update NFT", href: "/update" },
@@ -62,6 +64,7 @@ export function Header() {
 
         {/* Right side */}
         <div className="flex items-center gap-2">
+          <WalletConnectButton />
           <ThemeToggle />
 
           {/* Mobile menu button */}

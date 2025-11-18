@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import { useWallet } from "@/contexts/wallet-context"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -27,6 +28,7 @@ interface Attribute {
 }
 
 export default function MintPage() {
+  const { wallet, address } = useWallet()
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState(false)
   const [error, setError] = useState("")
@@ -57,34 +59,46 @@ export default function MintPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    
+    // Check wallet connection
+    if (!wallet || !address) {
+      setError("Please connect your wallet first")
+      return
+    }
+
     setLoading(true)
     setError("")
     setSuccess(false)
 
     try {
-      const metadata = {
-        name,
-        image,
-        description,
-        attributes,
-        media_type: mediaType,
-        files: []
-      }
+      // Convert attributes array to object format
+      const attributesObj = attributes.reduce((acc, attr) => {
+        acc[attr.trait_type] = attr.value
+        return acc
+      }, {} as Record<string, string>)
 
-      const response = await fetch('/api/mint', {
+      // Call backend to mint NFT (backend signs and submits)
+      // User doesn't need to sign mint tx because they don't spend anything
+      const response = await fetch('http://localhost:8000/api/nft/mint', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(metadata)
+        body: JSON.stringify({
+          name,
+          image,
+          description,
+          attributes: attributesObj,
+          user_address: address,
+        }),
       })
 
-      const data = await response.json()
-
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to mint NFT')
+        const errorData = await response.json()
+        throw new Error(errorData.detail || 'Failed to mint NFT')
       }
 
+      const result = await response.json()
       setSuccess(true)
-      setTxHash(data.txHash)
+      setTxHash(result.tx_hash)
       
       // Reset form
       setTimeout(() => {
@@ -96,7 +110,7 @@ export default function MintPage() {
       }, 3000)
 
     } catch (err: any) {
-      setError(err.message)
+      setError(err.message || "Failed to mint NFT")
     } finally {
       setLoading(false)
     }
@@ -300,7 +314,7 @@ export default function MintPage() {
                     <AlertCircle className="h-5 w-5 text-destructive" />
                     <div className="flex-1">
                       <p className="font-medium text-destructive">Error</p>
-                      <p className="text-sm text-destructive/80">{error}</p>
+                      <p className="text-sm text-destructive/80 w-full break-words break-all">{error}</p>
                     </div>
                   </div>
                 )}
