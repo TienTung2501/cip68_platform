@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+venv/
+env/
+ENV/
+.venv/
+
+# Sensitive files - NEVER commit these!
+*.mnemonic
+*.skey
+*.vkey
+.env
+.env.local
+wallets/*.mnemonic
+policy/*.skey
+policy/*.vkey
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.vs/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Node modules (frontend)
+node_modules/
+.next/
+out/
+build/
+
+# Aiken build artifacts (keep source)
+contracts/artifacts/
+contracts/plutus.json
+contracts/test_applied.json
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Test outputs
+*.tmp
+*.temp
