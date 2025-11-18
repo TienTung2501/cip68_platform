@@ -34,6 +34,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   // Check if wallet is still connected on mount
   useEffect(() => {
+    // Only run on client-side
+    if (typeof window === 'undefined') return
+    
     const savedWallet = localStorage.getItem('connected_wallet')
     if (savedWallet) {
       const { name } = JSON.parse(savedWallet)
@@ -44,6 +47,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const getAvailableWallets = useCallback(() => {
+    // Check if running on client-side
+    if (typeof window === 'undefined') {
+      return SUPPORTED_WALLETS.map(wallet => ({
+        name: wallet.name,
+        displayName: wallet.displayName,
+        icon: wallet.icon,
+        installed: false,
+      }))
+    }
+    
     const cardanoWindow = window as CardanoWindow
     return SUPPORTED_WALLETS.map(wallet => ({
       name: wallet.name,
@@ -57,6 +70,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setState(prev => ({ ...prev, connecting: true, error: null }))
 
     try {
+      // Check if running on client-side
+      if (typeof window === 'undefined') {
+        throw new Error('Wallet connection is only available on client-side')
+      }
+      
       const cardanoWindow = window as CardanoWindow
       
       if (!cardanoWindow.cardano) {
@@ -103,8 +121,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         error: null,
       })
 
-      // Save to localStorage
-      localStorage.setItem('connected_wallet', JSON.stringify({ name: walletName }))
+      // Save to localStorage (client-side only)
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('connected_wallet', JSON.stringify({ name: walletName }))
+      }
 
       console.log('✅ Wallet connected:', walletName)
     } catch (error) {
@@ -126,7 +146,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       connecting: false,
       error: null,
     })
-    localStorage.removeItem('connected_wallet')
+    
+    // Remove from localStorage (client-side only)
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('connected_wallet')
+    }
+    
     console.log('👋 Wallet disconnected')
   }, [])
 

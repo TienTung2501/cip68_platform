@@ -5,6 +5,7 @@ Carefully migrated from tested off_chain scripts
 
 import os
 import json
+import time
 from typing import Dict, Any, List, Optional, Tuple
 from pathlib import Path
 
@@ -72,13 +73,7 @@ class NFTService:
     
     def __init__(self):
         self.network = get_network_from_string(settings.cardano_network)
-        self.context = BlockFrostChainContext(
-            project_id=settings.blockfrost_project_id,
-            base_url=self._get_blockfrost_url(),
-        )
-        
-        # CRITICAL: Sync protocol parameters to fix Blockfrost precision issues
-        sync_protocol_parameters(self.context)
+        self._context = None  # Lazy initialization
         
         # Load policy keys
         self.policy_skey, self.policy_vkey = load_policy_keys(
@@ -98,6 +93,46 @@ class NFTService:
             self.network
         )
     
+    @property
+    def context(self) -> BlockFrostChainContext:
+        """
+        Lazy initialization of BlockFrost context with retry logic
+        Only connects when first needed
+        """
+        if self._context is None:
+            max_retries = 3
+            retry_delay = 1  # seconds
+            
+            for attempt in range(max_retries):
+                try:
+                    self._context = BlockFrostChainContext(
+                        project_id=settings.blockfrost_project_id,
+                        base_url=self._get_blockfrost_url(),
+                    )
+                    # CRITICAL: Sync protocol parameters to fix Blockfrost precision issues
+                    sync_protocol_parameters(self._context)
+                    break  # Success, exit retry loop
+                    
+                except ApiError as e:
+                    if attempt < max_retries - 1:
+                        # Retry with exponential backoff
+                        wait_time = retry_delay * (2 ** attempt)
+                        print(f"⚠️  BlockFrost connection failed (attempt {attempt + 1}/{max_retries}). Retrying in {wait_time}s...")
+                        time.sleep(wait_time)
+                    else:
+                        # Final attempt failed
+                        raise RuntimeError(
+                            f"Failed to connect to BlockFrost API after {max_retries} attempts: {e}\n"
+                            f"Please check:\n"
+                            f"1. Your BLOCKFROST_PROJECT_ID is valid\n"
+                            f"2. Your network setting is correct: {settings.cardano_network}\n"
+                            f"3. BlockFrost service is available\n"
+                            f"4. Your internet connection is working"
+                        )
+                except Exception as e:
+                    raise RuntimeError(f"Unexpected error initializing BlockFrost context: {e}")
+        return self._context
+    
     def _get_blockfrost_url(self) -> str:
         """Get Blockfrost URL based on network"""
         network_name = settings.cardano_network.lower()
@@ -107,6 +142,40 @@ class NFTService:
             return "https://cardano-preprod.blockfrost.io/api"
         else:  # preview
             return "https://cardano-preview.blockfrost.io/api"
+    
+    def _retry_api_call(self, func, *args, max_retries=3, **kwargs):
+        """
+        Retry an API call with exponential backoff
+        Handles intermittent BlockFrost API errors
+        """
+        retry_delay = 0.5  # seconds
+        
+        for attempt in range(max_retries):
+            try:
+                return func(*args, **kwargs)
+            except ApiError as e:
+                # Check if it's a server error (5xx) that we should retry
+                error_str = str(e)
+                if '500' in error_str or '502' in error_str or '503' in error_str or '504' in error_str:
+                    if attempt < max_retries - 1:
+                        wait_time = retry_delay * (2 ** attempt)
+                        print(f"⚠️  API call failed (attempt {attempt + 1}/{max_retries}). Retrying in {wait_time}s...")
+                        time.sleep(wait_time)
+                    else:
+                        raise  # Final attempt failed, re-raise
+                else:
+                    # Client error (4xx) or other error - don't retry
+                    raise
+            except Exception:
+                # Non-API errors - don't retry
+                raise
+        
+        # Should not reach here, but just in case
+        return func(*args, **kwargs)
+    
+    def _get_utxos_with_retry(self, address: Address):
+        """Get UTxOs with automatic retry on failure"""
+        return self._retry_api_call(self.context.utxos, address)
     
     def mint_nft(
         self,
@@ -171,7 +240,7 @@ class NFTService:
         builder = TransactionBuilder(self.context)
         
         # Get fresh UTxOs from blockchain
-        utxos = self.context.utxos(self.issuer_address)
+        utxos = self._get_utxos_with_retry(self.issuer_address)
         if not utxos:
             raise ValueError("No UTxOs available at issuer address")
         
@@ -361,7 +430,7 @@ class NFTService:
         script_addr = Address(script_hash, network=self.network)
         
         # Query UTxOs at script address
-        utxos = self.context.utxos(script_addr)
+        utxos = self._get_utxos_with_retry(script_addr)
         
         # Find reference token
         found_ref = None
@@ -512,7 +581,7 @@ class NFTService:
         script_addr = Address(script_hash, network=self.network)
         
         # Find reference token at script
-        script_utxos = self.context.utxos(script_addr)
+        script_utxos = self._get_utxos_with_retry(script_addr)
         ref_utxo = None
         for utxo in script_utxos:
             if not utxo.output.amount.multi_asset:
@@ -532,7 +601,7 @@ class NFTService:
             raise ValueError("Reference token not found")
         
         # Find user token in user wallet
-        user_utxos = self.context.utxos(user_address)
+        user_utxos = self._get_utxos_with_retry(user_address)
         user_utxo = None
         for utxo in user_utxos:
             if not utxo.output.amount.multi_asset:
@@ -669,7 +738,7 @@ class NFTService:
         script_addr = Address(script_hash, network=self.network)
         
         # Find reference token
-        script_utxos = self.context.utxos(script_addr)
+        script_utxos = self._get_utxos_with_retry(script_addr)
         ref_utxo = None
         for utxo in script_utxos:
             if not utxo.output.amount.multi_asset:
@@ -689,7 +758,7 @@ class NFTService:
             raise ValueError("Reference token not found")
         
         # Find user token
-        user_utxos = self.context.utxos(user_address)
+        user_utxos = self._get_utxos_with_retry(user_address)
         user_utxo = None
         for utxo in user_utxos:
             if not utxo.output.amount.multi_asset:
@@ -823,7 +892,7 @@ class NFTService:
         script_addr = Address(script_hash, network=self.network)
         
         # Find reference token at script
-        script_utxos = self.context.utxos(script_addr)
+        script_utxos = self._get_utxos_with_retry(script_addr)
         ref_utxo = None
         
         for utxo in script_utxos:
@@ -844,7 +913,7 @@ class NFTService:
             raise ValueError("Reference token not found")
         
         # Find user token in wallet
-        user_utxos = self.context.utxos(user_address)
+        user_utxos = self._get_utxos_with_retry(user_address)
         user_utxo = None
         
         for utxo in user_utxos:
@@ -963,7 +1032,7 @@ class NFTService:
         script_addr = Address(script_hash, network=self.network)
         
         # Find tokens
-        script_utxos = self.context.utxos(script_addr)
+        script_utxos = self._get_utxos_with_retry(script_addr)
         ref_utxo = None
         
         for utxo in script_utxos:
@@ -983,7 +1052,7 @@ class NFTService:
         if not ref_utxo:
             raise ValueError("Reference token not found")
         
-        user_utxos = self.context.utxos(user_address)
+        user_utxos = self._get_utxos_with_retry(user_address)
         user_utxo = None
         
         for utxo in user_utxos:
@@ -1081,7 +1150,7 @@ class NFTService:
         wallet_address = parse_address(wallet_address_str)
         
         # Query all UTxOs for the wallet
-        utxos = self.context.utxos(wallet_address)
+        utxos = self._get_utxos_with_retry(wallet_address)
         
         # Filter for user tokens (label 222)
         # Token name format: "222" + base_name (string concat, NOT 4-byte prefix!)

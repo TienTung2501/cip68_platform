@@ -74,10 +74,30 @@ def sync_protocol_parameters(chain_context):
     Ensure protocol parameters from Blockfrost use exact rational values.
     Critical for transaction building to avoid precision errors.
     """
+    import time
+    from blockfrost import ApiError
+    
     # Force fetch of latest parameters to avoid Blockfrost cache staleness
     chain_context._protocol_param = None
 
-    raw_params = chain_context.api.epoch_latest_parameters()
+    # Retry logic for fetching protocol parameters
+    max_retries = 3
+    retry_delay = 0.5
+    
+    for attempt in range(max_retries):
+        try:
+            raw_params = chain_context.api.epoch_latest_parameters()
+            break
+        except ApiError as e:
+            if '500' in str(e) or '502' in str(e) or '503' in str(e) or '504' in str(e):
+                if attempt < max_retries - 1:
+                    wait_time = retry_delay * (2 ** attempt)
+                    print(f"⚠️  Failed to fetch protocol parameters (attempt {attempt + 1}/{max_retries}). Retrying in {wait_time}s...")
+                    time.sleep(wait_time)
+                else:
+                    raise
+            else:
+                raise
     precise_price_mem = Fraction(str(raw_params.price_mem))
     precise_price_step = Fraction(str(raw_params.price_step))
 
