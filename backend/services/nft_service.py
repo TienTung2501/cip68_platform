@@ -310,9 +310,10 @@ class NFTService:
     ) -> str:
         """
         Build unsigned mint transaction for wallet signing
+        USER pays fees and signs, backend only signs with policy key for minting
         
         Returns:
-            Unsigned transaction CBOR hex string
+            Partially-signed transaction CBOR hex (policy signature only)
         """
         # Build metadata
         metadata = {
@@ -351,9 +352,9 @@ class NFTService:
         script_hash = plutus_script_hash(parameterized_validator)
         script_addr = Address(script_hash, network=self.network)
         
-        # Build transaction
+        # Build transaction - USER pays fees!
         builder = TransactionBuilder(self.context)
-        builder.add_input_address(self.issuer_address)
+        builder.add_input_address(user_address)  # Use USER's UTxOs for fees
         
         # Mint both tokens
         mint_assets = MultiAsset({
@@ -389,17 +390,15 @@ class NFTService:
         
         builder.ttl = self.context.last_block_slot + 10000
         
-        # Build and sign with both issuer and policy keys (partial signing)
-        # Issuer signs to spend their UTxOs (for fees)
-        # Policy key signs for minting authorization
-        # User will add their signature in frontend
+        # PARTIAL SIGNING: Only policy key signs for minting authorization
+        # User will sign with their wallet to spend their UTxOs and pay fees
         tx = builder.build_and_sign(
-            signing_keys=[self.issuer_skey, self.policy_skey],
-            change_address=self.issuer_address
+            signing_keys=[self.policy_skey],  # ONLY policy key
+            change_address=user_address  # Change goes back to user
         )
         
         # Return partially-signed transaction CBOR hex
-        # Contains issuer + policy signatures, user will add theirs
+        # Contains policy signature, user will add theirs in frontend
         return tx.to_cbor().hex()
     
     def query_nft(self, policy_id_hex: str, base_name: str) -> Dict[str, Any]:
@@ -839,13 +838,14 @@ class NFTService:
         
         builder.ttl = self.context.last_block_slot + 10000
         
-        # Build unsigned transaction
+        # Build unsigned transaction - NO BACKEND SIGNING
+        # User will sign everything with their wallet
         tx_body = builder.build(change_address=user_address)
         
         # Return unsigned tx for frontend wallet to sign
         return {
             "unsigned_tx_cbor": tx_body.to_cbor().hex(),
-            "tx_hash": tx_body.id,
+            "tx_hash": str(tx_body.id),
         }
     
     def burn_nft(
@@ -1120,19 +1120,44 @@ class NFTService:
         
         builder.ttl = self.context.last_block_slot + 10000
         
-        # Build and sign with ONLY policy key (partial signing)
-        # Backend signs for burn authorization (negative minting)
-        # User will add their signature in frontend (to spend their UTxOs + user token)
+        # PARTIAL SIGNING: Only policy key signs for burn authorization (negative minting)
+        # User will sign with their wallet to spend their UTxOs and user token
         tx = builder.build_and_sign(
-            signing_keys=[self.policy_skey],
-            change_address=user_address
+            signing_keys=[self.policy_skey],  # ONLY policy key
+            change_address=user_address  # Change goes back to user
         )
         
-        # Return partially signed transaction CBOR hex
-        # Contains policy signature, user will add theirs
+        # WORKAROUND: Remove PlutusV3 scripts from witness set before serialization
+        # PyCardano has deserialization issues with PlutusV3 scripts
+        # We'll store script separately and attach it during final submission
+        plutus_scripts_to_restore = []
+        if tx.transaction_witness_set and tx.transaction_witness_set.plutus_v3_script:
+            plutus_scripts_to_restore = tx.transaction_witness_set.plutus_v3_script.copy()
+            tx.transaction_witness_set.plutus_v3_script = None  # Remove temporarily
+            print(f"🔧 Removed {len(plutus_scripts_to_restore)} PlutusV3 scripts for serialization")
+        
+        # Serialize transaction WITHOUT plutus scripts
+        try:
+            tx_cbor_hex = tx.to_cbor().hex()
+            print(f"✅ Transaction serialized ({len(tx_cbor_hex)//2} bytes)")
+            
+            # Verify deserialization works
+            test_tx = Transaction.from_cbor(bytes.fromhex(tx_cbor_hex))
+            print(f"✅ Deserialization test passed")
+            
+        except Exception as serialize_error:
+            print(f"❌ Serialization error: {serialize_error}")
+            raise ValueError(f"Failed to serialize burn transaction: {serialize_error}")
+        
+        # Store script separately to be re-attached during submission
+        # Save parameterized_validator reference for later use
+        self._temp_burn_validator = parameterized_validator
+        print(f"💾 Stored validator for burn operation")
+        
         return {
-            "unsigned_tx_cbor": tx.to_cbor().hex(),
-            "tx_hash": tx.id,
+            "unsigned_tx_cbor": tx_cbor_hex,
+            "tx_hash": str(tx.id),
+            "requires_plutus_script": True,  # Flag to indicate script attachment needed
         }
     
     def list_wallet_nfts(self, wallet_address_str: str) -> List[Dict[str, Any]]:

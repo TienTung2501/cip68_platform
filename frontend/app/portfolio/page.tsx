@@ -189,7 +189,7 @@ export default function PortfolioPage() {
           <div className="mb-4 text-sm text-muted-foreground">
             Showing {filteredNFTs.length} of {nfts.length} NFT{nfts.length !== 1 ? 's' : ''}
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {filteredNFTs.map((nft) => (
               <Card key={`${nft.policy_id}.${nft.token_name}`} className="overflow-hidden hover:shadow-lg transition-shadow">
                 {/* NFT Image */}

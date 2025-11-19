@@ -56,31 +56,21 @@ export function BurnNFTDialog({ nft, open, onOpenChange, onSuccess }: BurnNFTDia
     setSuccess(false)
 
     try {
-      // Call backend API
-      const response = await fetch(`${API_BASE_URL}/api/nft/burn`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          policy_id: nft.policy_id,
-          token_name: nft.token_name,
-          user_address: wallet.address,
-        }),
+      // NEW FLOW: User signs with wallet
+      const { buildAndSignBurnTx } = await import('@/lib/transaction-signer')
+      
+      const result = await buildAndSignBurnTx(wallet.api, {
+        policy_id: nft.policy_id,
+        token_name: nft.token_name,
+        user_address: wallet.address,
       })
 
-      const data = await response.json()
-
-      if (data.success) {
-        setSuccess(true)
-        setTxHash(data.tx_hash)
-        setTimeout(() => {
-          onSuccess()
-          onOpenChange(false)
-        }, 3000)
-      } else {
-        throw new Error(data.error || 'Burn failed')
-      }
+      setSuccess(true)
+      setTxHash(result.tx_hash)
+      setTimeout(() => {
+        onSuccess()
+        onOpenChange(false)
+      }, 3000)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to burn NFT')
     } finally {
@@ -98,8 +88,8 @@ export function BurnNFTDialog({ nft, open, onOpenChange, onSuccess }: BurnNFTDia
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleClose} >
+      <DialogContent className="max-w-md overflow-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
             <Flame className="h-5 w-5" />
@@ -136,7 +126,7 @@ export function BurnNFTDialog({ nft, open, onOpenChange, onSuccess }: BurnNFTDia
             {error && (
               <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription className='w-full break-words break-all h-24 overflow-auto'>{error}</AlertDescription>
               </Alert>
             )}
 

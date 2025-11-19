@@ -71,32 +71,18 @@ export default function MintPage() {
     setSuccess(false)
 
     try {
-      // Convert attributes array to object format
-      const attributesObj = attributes.reduce((acc, attr) => {
-        acc[attr.trait_type] = attr.value
-        return acc
-      }, {} as Record<string, string>)
-
-      // Call backend to mint NFT (backend signs and submits)
-      // User doesn't need to sign mint tx because they don't spend anything
-      const response = await fetch('http://localhost:8000/api/nft/mint', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name,
-          image,
-          description,
-          attributes: attributesObj,
-          user_address: address,
-        }),
+      // Keep attributes as array (list format) - same as offchain code expects
+      // Backend will convert to proper CBOR format
+      const { buildAndSignMintTx } = await import('@/lib/transaction-signer')
+      
+      const result = await buildAndSignMintTx(wallet.api, {
+        name,
+        image,
+        description,
+        attributes: attributes,  // Send as array, not converted to object
+        user_address: address,
       })
 
-      if (!response.ok) {
-        const errorData = await response.json()
-        throw new Error(errorData.detail || 'Failed to mint NFT')
-      }
-
-      const result = await response.json()
       setSuccess(true)
       setTxHash(result.tx_hash)
       

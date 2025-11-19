@@ -14,7 +14,7 @@ class MintNFTRequest(BaseModel):
     name: str = Field(..., description="NFT name (max 32 chars)")
     image: str = Field(..., description="Image URL or IPFS hash")
     description: Optional[str] = Field(None, description="NFT description")
-    attributes: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Additional metadata attributes")
+    attributes: Optional[List[Dict[str, Any]]] = Field(default_factory=list, description="List of attribute objects with trait_type and value")
     user_address: str = Field(..., description="Address that will receive the user token (222)")
 
 
@@ -52,7 +52,7 @@ class BuildMintTxRequest(BaseModel):
     name: str = Field(..., description="NFT name")
     image: str = Field(..., description="Image URL or IPFS hash")
     description: Optional[str] = Field(None, description="NFT description")
-    attributes: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Metadata attributes")
+    attributes: Optional[List[Dict[str, Any]]] = Field(default_factory=list, description="List of attribute objects with trait_type and value")
     user_address: str = Field(..., description="Address to receive user token")
 
 

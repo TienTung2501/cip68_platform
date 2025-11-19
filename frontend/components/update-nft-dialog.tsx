@@ -75,32 +75,22 @@ export function UpdateNFTDialog({ nft, open, onOpenChange, onSuccess }: UpdateNF
         ...parsedAttributes,
       }
 
-      // Call backend API
-      const response = await fetch(`${API_BASE_URL}/api/nft/update`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          policy_id: nft.policy_id,
-          token_name: nft.token_name,
-          new_metadata: newMetadata,
-          user_address: wallet.address,
-        }),
+      // NEW FLOW: User signs with wallet
+      const { buildAndSignUpdateTx } = await import('@/lib/transaction-signer')
+      
+      const result = await buildAndSignUpdateTx(wallet.api, {
+        policy_id: nft.policy_id,
+        token_name: nft.token_name,
+        new_metadata: newMetadata,
+        user_address: wallet.address,
       })
 
-      const data = await response.json()
-
-      if (data.success) {
-        setSuccess(true)
-        setTxHash(data.tx_hash)
-        setTimeout(() => {
-          onSuccess()
-          onOpenChange(false)
-        }, 3000)
-      } else {
-        throw new Error(data.error || 'Update failed')
-      }
+      setSuccess(true)
+      setTxHash(result.tx_hash)
+      setTimeout(() => {
+        onSuccess()
+        onOpenChange(false)
+      }, 3000)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update NFT')
     } finally {

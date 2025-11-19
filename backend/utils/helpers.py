@@ -251,24 +251,32 @@ def create_cip68_datum(metadata: dict) -> RawCBOR:
     Returns:
         RawCBOR datum
     """
-    # Parse attributes
+    # Parse attributes - EXACTLY as in offchain code
     attributes: List[List[bytes]] = []
     if "attributes" in metadata and metadata["attributes"]:
-        # Handle both dict and list formats
         attrs = metadata["attributes"]
-        if isinstance(attrs, dict):
-            for key, value in attrs.items():
-                trait_bytes = str(key).encode('utf-8')[:64]
-                value_bytes = str(value).encode('utf-8')[:64]
-                attributes.append([trait_bytes, value_bytes])
-        elif isinstance(attrs, list):
+        print(f"🔍 DEBUG: attributes type: {type(attrs)}, count: {len(attrs) if isinstance(attrs, (list, dict)) else 0}")
+        
+        # Handle list format (preferred - same as offchain)
+        if isinstance(attrs, list):
             for attr in attrs:
                 if isinstance(attr, dict):
                     trait_type = attr.get("trait_type", "")
                     value = str(attr.get("value", ""))
+                    # Truncate to 64 bytes (Cardano limit)
                     trait_bytes = trait_type.encode('utf-8')[:64]
                     value_bytes = value.encode('utf-8')[:64]
                     attributes.append([trait_bytes, value_bytes])
+                    print(f"  ✓ Added attribute: {trait_type} = {value}")
+        # Fallback: handle dict format for backward compatibility
+        elif isinstance(attrs, dict):
+            for key, value in attrs.items():
+                trait_bytes = str(key).encode('utf-8')[:64]
+                value_bytes = str(value).encode('utf-8')[:64]
+                attributes.append([trait_bytes, value_bytes])
+                print(f"  ✓ Added attribute (dict): {key} = {value}")
+    
+    print(f"✅ Final attributes list: {len(attributes)} items")
     
     # Parse files
     files = []
